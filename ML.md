@@ -51,3 +51,46 @@ P(k l ice)	큰 값	작은 값	큰 값	작은 값
 P(k l steam)	작은 값	큰 값	큰 값	작은 값
 P(k l ice) / P(k l steam)	큰 값	작은 값	1에 가까움	1에 가까움
 이제 동시 등장 행렬과 동시 등장 확률의 이해를 바탕으로 손실 함수를 설계해보겠습니다.
+
+## GloVe의 목적함수
+
+우선 연구팀이 직접 든 예시를 먼저 설명해볼게요. 아래 표를 볼까요? 아래 표는 학습 말뭉치에서 동시에 같이 등장한 단어의 빈도를 각각 세어서 전체 말뭉치의 단어 개수로 나눠준 동시등장확률(the words’ probability of co-occurrence)입니다.
+
+source: imgur.com
+
+위 표를 보면 ice라는 단어가 주어졌을 때 solid가 등장할 확률은 steam이 주어졌을 때 solid가 나타날 확률보다 높습니다. ‘단단한’이라는 뜻을 가진 solid는 steam보다 ice와 관련성이 높기 때문에 직관적으로 당연한 결과입니다. 그러면 P(solid|ice)/P(solid|steam)은 1보다 훨씬 큰 값(8.9)을 가집니다.
+
+반대로 P(gas|ice)/P(gas|steam)은 1보다 훨씬 작은 값(0.0085)이네요. ice, steam과 관련성이 높거나 별로 없는 water와 fashion은 모두 1 안팎의 값이 나옵니다.
+
+GloVe 연구팀은 특정 단어 k가 주어졌을 때 임베딩된 두 단어벡터의 내적이 두 단어의 동시등장확률 간 비율이 되게끔 임베딩하려고 했습니다. 예컨대 solid라는 단어가 주어졌을 때 ice와 steam 벡터 사이의 내적값이 8.9가 되도록 하자는 것이지요. 마찬가지로 gas가 주어졌을 때 ice x steam은 0.0085가 되게끔 합니다.
+
+그런데 말뭉치 전체를 학습시키다보면 ice나 steam이 k가 될 수 있고, solid/gas/water/fashion 역시 위 표 기준 ice나 steam 자리에 얼마든지 들어갈 수 있습니다. 이렇게 단어 상호 간 비율 정보를 말뭉치 전체를 놓고 한꺼번에 반영하게 되면 좀 더 정확한 단어 임베딩이 될 것이라고 생각한 게 GloVe 연구팀의 아이디어인 것 같습니다.
+
+그럼 지금까지 설명드렸던 목표를 달성하기 위한 목적함수를 살펴봐야겠네요. GloVe 연구팀은 우선 아래와 같은 식을 정의하고, 이 식을 만족하는 임의의 함수 F를 찾고자 했습니다.
+
+F(wi,wj,wk~)=PikPjk
+GloVe 연구팀은 Pik를 P(k|i)로 정의했습니다. i번째 단어 주변(윈도우 크기는 사용자 지정)에 k번째 단어가 등장할 조건부확률이라는 뜻입니다. 바꿔 말하면 전체 말뭉치에서 ‘사용자가 미리 정한 윈도우 내에서 i번째 단어와 k라는 단어가 동시에 등장한 빈도수(Xik)’를 ‘Xi(=ΣkXik)’로 나눠준 값입니다. 위 표 기준으로 예를 들면 P(solid|ice) 정도의 의미가 되겠네요.
+
+그렇다면 Pik/Pjk는 어떤 의미일까요? 마찬가지로 표를 기준으로 설명해드리면 P(solid|ice)/P(solid|steam)=8.9가 될 겁니다. 그럼 위 식을 이렇게 예시로 풀 수 있겠네요. d차원 벡터공간에 임베딩된 ice, steam, solid 벡터를 임의의 함수 F에 넣으면 8.9를 반환하는 F를 찾자는 겁니다.
+
+F(wice,wsteam,wsolid)=Pice,solidPsteam,solid=P(solid|ice)P(solid|steam)=1.9×10−42.2×10−5=8.9
+GloVe 연구팀은 위 식을 아래와 같이 변형하였습니다. 아래 식의 변형 과정을 제 방식대로 해석하면 이렇습니다. 우선 F 안에 집어넣을 wi, wj, wk 간에 관계를 따져보기 위해 wi와 wj를 뺀 벡터에 wk를 내적합니다. GloVe 연구팀은 임베딩된 두 단어벡터의 내적은 전체 말뭉치의 동시등장확률이 되도록 하려는 목적이 있었으므로 Pik를 F(WTiWk)로 정의했습니다.
+
+F(wi−wj,wk~)F((wi−wj)Twk~)F((wi−wj)Twk~)F(wTiwk~−wTjwk~)=PikPjk=PikPjk=F(wTiwk~)F(wTjwk~)=F(wTiwk~)F(wTjwk~)
+그런데 GloVe 연구팀에 따르면 여기까지 도출된 F는 다음 세 가지 조건을 만족해야 합니다. 우선 wi와 wk를 서로 바꾸어도 식이 같은 값을 반환해야 합니다. 이미 설명드린 바와 같이 중심 단어 wk는 얼마든지 wi나 wj가 될 수 있기 때문입니다. 또한 말뭉치 전체에서 구한 co-occurrence matrix X는 대칭행렬(symmetric matrix)이므로 함수 F는 이러한 성질을 포함해야 합니다. 마지막으로 homomorphism 조건을 만족해야 한다고 합니다. 이를 수식으로 쓰면 아래와 같습니다.
+
+wi⟷wk~X⟷XTF(X−Y)=F(X)F(Y)
+이러한 조건을 만족하는 함수는 지수함수이기 때문에 F를 exp로 치환하고 식을 정리하면 아래와 같습니다.
+
+exp(wTiwk~−wTjwk~)wTiwk~=exp(wTiwk~)exp(wTjwk~)=logPik=logXik−logXi
+그런데 여기에서 문제가 하나 있습니다. wi와 wk를 서로 바꾸어도 식이 성립해야 한다고 했는데, 정말 이렇게 되려면 위 식 마지막의 log(Pik)가 log(Pki)와 같아야 하는데요. 사실 이를 풀어쓰면 각각 log(Xik)−log(Xi), log(Xki)−log(Xk)가 되어서 서로 달라지게 됩니다. 이 때문에 GloVe 연구팀은 log(Xi) 이 부분을 아래와 같이 상수항(bi, bk)으로 처리해 이 조건을 만족하도록 식을 한번 더 변환하였습니다.
+
+wTiwk~wTiwk~+bi+bk~=logXik−bi−bk~=logXik
+자, 이제 거의 다 왔습니다. 위 식에서 미지수는 좌변이고, 우변의 log(Xik)는 우리가 이미 알고 있는 값입니다. 특정 윈도우 사이즈를 두고 말뭉치 전체에서 단어별 등장 빈도를 구한 co-occurrence matrix에 로그를 취해준 행렬이기 때문입니다.
+
+그럼 우변과의 차이를 최소로 하는 좌변의 값이 d차원 벡터공간에 적절히 임베딩된 단어벡터들일 겁니다. 이를 식으로 정리하면 아래와 같습니다. 아래 목적함수 J를 최소화하는 wi, wj, bi, bj가 우리가 원하는 미지수들입니다.
+
+J=∑i,j=1V(wTiwj~+bi+bj~−logXij)2
+그런데 GloVe 연구팀은 마지막으로 목적함수에 아래와 같은 모양의 f(x)를 추가했습니다. Xij가 특정 값 이상으로 튀는 경우(학습 말뭉치에서 지나치게 빈도가 높게 나타나는 단어) 이를 방지하고자 하는 장치라고 보여집니다.
+
+source: imgur.comJ=∑i,j=1Vf(Xij)(wTiwj~+bi+bj~−logXij)2wheref(x)={(xxmax)α1otherwiseifx<xmax
